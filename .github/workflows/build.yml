@@ -25,7 +25,16 @@ jobs:
         working-directory: launcher
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
+      # TEMPORARY debug helper: the raw log cannot be downloaded here, annotations can.
+      - name: Report the failure lines
+        if: failure()
+        run: |
+          grep -n -i -E 'error|fail|what went wrong|caused by' /tmp/gradle.log | head -40 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
+          exit 1
       - name: List the APKs built
         run: find launcher/app/build/outputs/apk -name '*.apk' -print -exec stat -c '%s bytes' {} \;
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
