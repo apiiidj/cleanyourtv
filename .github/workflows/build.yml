@@ -25,16 +25,48 @@ jobs:
         working-directory: launcher
         run: |
           chmod +x gradlew
-          set -o pipefail
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
-      # TEMPORARY debug helper: the raw log cannot be downloaded here, annotations can.
-      - name: Report the failure lines
-        if: failure()
+          ./gradlew assembleDebug --no-daemon
+      - name: Describe the APK
+        # Read back what the APK itself declares, straight from aapt2: shows up in the run summary
+        # and as annotations, since the raw log needs a GitHub sign-in.
         run: |
-          grep -n -i -E 'error|fail|what went wrong|caused by' /tmp/gradle.log | head -40 | while IFS= read -r line; do
-            echo "::error::${line}"
-          done
-          exit 1
+          APK=launcher/app/build/outputs/apk/debug/app-debug.apk
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt2"
+          BADGING=$(mktemp)
+          "$AAPT" dump badging "$APK" > "$BADGING" || true
+          PKG=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$BADGING")
+          VER=$(sed -n "s/^package: name='[^']*' versionCode='[^']*' versionName='\([^']*\)'.*/\1/p" "$BADGING")
+          VCODE=$(sed -n "s/^package: name='[^']*' versionCode='\([^']*\)'.*/\1/p" "$BADGING")
+          MINSDK=$(sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" "$BADGING")
+          TARGETSDK=$(sed -n "s/^targetSdkVersion:'\([^']*\)'.*/\1/p" "$BADGING")
+          PERMS=$(sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" "$BADGING" | sort -u | paste -sd, -)
+          FEATURES=$(sed -n "s/^uses-feature: name='\([^']*\)'.*/\1/p" "$BADGING" | sort -u | paste -sd, -)
+          SIZE=$(stat -c %s "$APK")
+          # Services the system binds through an accessibility service declaration:
+          printf '::notice title=APK package::%s (versionName %s, versionCode %s)\n' "$PKG" "$VER" "$VCODE"
+          printf '::notice title=APK minSdk::minSdk %s, targetSdk %s\n' "$MINSDK" "$TARGETSDK"
+          printf '::notice title=APK permissions::%s\n' "$PERMS"
+          printf '::notice title=APK features::%s\n' "$FEATURES"
+          printf '::notice title=APK size::%s bytes\n' "$SIZE"
+          {
+            echo "### Launcher debug APK"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| package | \`$PKG\` |"
+            echo "| version | $VER ($VCODE) |"
+            echo "| minSdk / targetSdk | $MINSDK / $TARGETSDK |"
+            echo "| APK size | $SIZE bytes |"
+            echo "| permissions | \`${PERMS:-none}\` |"
+            echo "| uses-feature | \`${FEATURES:-none}\` |"
+            echo ""
+            echo "<details><summary>aapt2 dump badging</summary>"
+            echo ""
+            echo '```'
+            cat "$BADGING"
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: List the APKs built
         run: find launcher/app/build/outputs/apk -name '*.apk' -print -exec stat -c '%s bytes' {} \;
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
