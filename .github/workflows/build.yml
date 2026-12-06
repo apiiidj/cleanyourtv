@@ -4,6 +4,10 @@ name: Build launcher APK
 # Nothing is installed or published (no TV is touched, no release is created).
 on:
   workflow_dispatch:
+  # TEMPORARY (removed in the next commit): GitHub only exposes a workflow_dispatch workflow
+  # to the API once it lives on the default branch or has one run; this push registers it.
+  push:
+    branches: [arena/a01053d4-cleanyourtv]
 
 permissions:
   contents: read
